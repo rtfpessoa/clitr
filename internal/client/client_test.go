@@ -406,6 +406,53 @@ func TestTimelineTransactions_WithoutAfter(t *testing.T) {
 	<-done
 }
 
+func TestTimelineTransactions_ReceivesLargeMessage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	title := strings.Repeat("x", 64<<10)
+	server := setupWSTestServer(t, func(conn *websocket.Conn) {
+		if _, _, err := conn.Read(ctx); err != nil {
+			return
+		}
+		if err := conn.Write(ctx, websocket.MessageText, []byte("connected")); err != nil {
+			return
+		}
+		_, request, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		sub, ok := strings.CutPrefix(string(request), "sub ")
+		id, _, found := strings.Cut(sub, " ")
+		if !ok || !found || id == "" {
+			return
+		}
+		response := id + ` A{"items":[{"id":"large-item","title":"` + title + `"}]}`
+		_ = conn.Write(ctx, websocket.MessageText, []byte(response))
+	})
+	defer server.Close()
+	client, err := NewClient("+1234567890", t.TempDir(), false)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+	client.setWSHost("ws://" + strings.TrimPrefix(server.URL, "http://"))
+	subID, err := client.TimelineTransactions(ctx, nil)
+	require.NoError(t, err)
+	select {
+	case msg, ok := <-client.Recv():
+		require.True(t, ok, "receive channel closed without a message")
+		require.NoError(t, msg.Error)
+		assert.Equal(t, subID, msg.SubscriptionID)
+		items, ok := msg.Payload["items"].([]interface{})
+		require.True(t, ok, "missing timeline items")
+		require.Len(t, items, 1)
+		item, ok := items[0].(map[string]interface{})
+		require.True(t, ok, "invalid timeline item")
+		assert.Equal(t, "large-item", item["id"])
+		assert.True(t, item["title"] == title, "large timeline item title changed")
+	case <-ctx.Done():
+		t.Fatalf("receiving timeline message: %v", ctx.Err())
+	}
+}
+
 func TestReceiveLoop_FullMessage(t *testing.T) {
 	server := setupWSTestServer(t, func(conn *websocket.Conn) {
 		// Read connect message

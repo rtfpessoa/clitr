@@ -14,6 +14,8 @@ import (
 	"github.com/rtfpessoa/clitr/internal/types"
 )
 
+const maxWebSocketMessageBytes = 1 << 20
+
 // setWSHost replaces the WebSocket host in tests.
 func (c *Client) setWSHost(host string) {
 	c.wsHost = host
@@ -47,13 +49,11 @@ func (c *Client) connectWS(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	conn, resp, err := websocket.Dial(ctx, c.wsHost, &websocket.DialOptions{HTTPHeader: headers})
+	conn, _, err := websocket.Dial(ctx, c.wsHost, &websocket.DialOptions{HTTPHeader: headers})
 	if err != nil {
 		return fmt.Errorf("failed to dial websocket: %w", err)
 	}
-	if resp != nil && resp.Body != nil {
-		_ = resp.Body.Close()
-	}
+	conn.SetReadLimit(maxWebSocketMessageBytes)
 
 	c.ws = conn
 	c.wsContext, c.wsCancel = context.WithCancel(ctx)
