@@ -85,11 +85,15 @@ func (c *Client) remainingLoginCooldown() time.Duration {
 	if err == nil {
 		err = stdjson.Unmarshal(data, &cooldown)
 	}
+	wait := time.Until(cooldown.RetryAt)
+	if err == nil && wait > maxLoginCooldown {
+		err = fmt.Errorf("retry time %s is too far ahead", cooldown.RetryAt.Format(time.RFC3339))
+	}
 	if err != nil {
-		log.Warn("ignoring unreadable login cooldown", zap.Error(err))
+		log.Warn("ignoring invalid login cooldown", zap.Error(err))
 		return 0
 	}
-	return min(max(0, time.Until(cooldown.RetryAt)), maxLoginCooldown)
+	return max(0, wait)
 }
 
 func (c *Client) clearLoginCooldown() {

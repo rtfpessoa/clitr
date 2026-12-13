@@ -151,3 +151,51 @@ func TestLogin_ShouldDiscardPreviousCookies(t *testing.T) {
 
 	assert.Equal(t, map[string][]string{"tr_session": {"fresh"}}, sentCookies(newSavingClient(t, dir), "/api/v2/auth/account"))
 }
+
+func TestSavedSession_ShouldIgnoreCookiesFromOtherHosts(t *testing.T) {
+	keyring.MockInit()
+	dir := t.TempDir()
+	c := newSavingClient(t, dir)
+	stubAPI(c, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Host == "login.example.com" {
+			w.Header().Add("Set-Cookie", "tr_session=foreign; Path=/")
+			return
+		}
+		w.Header().Add("Set-Cookie", "tr_session=s; Path=/")
+		w.Header().Set("Location", "https://login.example.com/")
+		w.WriteHeader(http.StatusFound)
+	})
+	require.NoError(t, c.refreshWebSession())
+
+	restarted := newSavingClient(t, dir)
+
+	assert.Equal(t, map[string][]string{"tr_session": {"s"}}, sentCookies(restarted, "/api/v2/auth/account"))
+}
+
+func TestSavedSession_ShouldKeepQuotedValue(t *testing.T) {
+	keyring.MockInit()
+	dir := t.TempDir()
+	c := newSavingClient(t, dir)
+	stubAPI(c, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Add("Set-Cookie", `tr_session="s"; Path=/`)
+	})
+	require.NoError(t, c.refreshWebSession())
+
+	cookies := newSavingClient(t, dir).httpClient.Jar.Cookies(mustParseURL(defaultAPIHost))
+
+	require.Len(t, cookies, 1)
+	assert.Equal(t, `tr_session="s"`, cookies[0].String())
+}
+
+func TestLoadCookies_ShouldDeleteLegacyFileWithoutUsableCookies(t *testing.T) {
+	keyring.MockInit()
+	dir := t.TempDir()
+	path := seedCookieFile(t, dir, `[{"n":"tr_session","v":"stale"}]`)
+
+	c := newSavingClient(t, dir)
+
+	assert.NoFileExists(t, path)
+	assert.Empty(t, c.jar.snapshot())
+	_, err := keyring.Get(keyringService, keyringKeyPfx+testPhone)
+	assert.ErrorIs(t, err, keyring.ErrNotFound)
+}

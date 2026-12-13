@@ -24,6 +24,7 @@ import (
 type savedCookie struct {
 	Name     string    `json:"n"`
 	Value    string    `json:"v"`
+	Quoted   bool      `json:"q,omitempty"`
 	Path     string    `json:"p,omitempty"`
 	Domain   string    `json:"d,omitempty"`
 	Expires  time.Time `json:"e,omitempty"`
@@ -214,9 +215,13 @@ func migrateLegacyCookies(c *Client, legacyPath string) {
 	// Migration successful - delete legacy file
 	if removeErr := os.Remove(legacyPath); removeErr != nil {
 		log.Warn("failed to remove legacy cookie file after migration", zap.Error(removeErr))
-	} else {
-		log.Info("migrated cookies from file to system keyring")
+		return
 	}
+	if len(c.jar.snapshot()) == 0 {
+		log.Info("removed legacy cookie file without usable cookies")
+		return
+	}
+	log.Info("migrated cookies from file to system keyring")
 }
 
 // decompressCookieData decodes base64 and decompresses gzip data
@@ -267,6 +272,7 @@ func (c *Client) parseCookiesIntoJar(data []byte) error {
 		cookies = append(cookies, &http.Cookie{
 			Name:     sc.Name,
 			Value:    sc.Value,
+			Quoted:   sc.Quoted,
 			Path:     sc.Path,
 			Domain:   sc.Domain,
 			Expires:  sc.Expires,

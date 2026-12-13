@@ -16,7 +16,8 @@ import (
 )
 
 const (
-	defaultAPIHost = "https://api.traderepublic.com"
+	apiHostname    = "api.traderepublic.com"
+	defaultAPIHost = "https://" + apiHostname
 	cookiesHost    = "https://api.traderepublic.com/api/v1/auth/web"
 	wsHost         = "wss://api.traderepublic.com"
 

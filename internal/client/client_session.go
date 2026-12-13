@@ -14,7 +14,10 @@ import (
 	"go.uber.org/zap"
 )
 
-const webSessionLifetime = 290 * time.Second
+const (
+	webSessionLifetime = 290 * time.Second
+	maxErrorBodyBytes  = 512
+)
 
 // setAPIHost replaces the API host in tests.
 func (c *Client) setAPIHost(host string) {
@@ -73,7 +76,7 @@ func sessionResponseError(c *Client, resp *http.Response, action string) error {
 	case resp.StatusCode >= http.StatusInternalServerError:
 		return fmt.Errorf("%s failed with status %d: %w", action, resp.StatusCode, errServerUnavailable)
 	default:
-		return fmt.Errorf("%s failed with status %d: %s", action, resp.StatusCode, body)
+		return fmt.Errorf("%s failed with status %d: %s", action, resp.StatusCode, body[:min(len(body), maxErrorBodyBytes)])
 	}
 }
 
