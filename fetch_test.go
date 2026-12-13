@@ -129,13 +129,14 @@ func TestRunFetch_ShouldDeleteOnlyEventsWhenResettingData(t *testing.T) {
 	require.NoError(t, os.WriteFile(cookiePath, []byte("invalid"), 0o600))
 
 	err := runFetch(t.Context(), &fetchConfig{
+		credentialStore: credentialStoreKeyring,
 		rootConfig:      &rootConfig{dataDir: dataDir, eventsDir: eventsDir},
 		phoneNo:         "+1234567890",
 		saveCredentials: true,
 		resetData:       true,
 	}, strings.NewReader(""))
 
-	require.ErrorContains(t, err, "failed to parse legacy cookies")
+	require.ErrorContains(t, err, "failed to parse cookie file")
 	assert.NoDirExists(t, eventsDir)
 	assert.FileExists(t, unrelated)
 	assert.FileExists(t, cookiePath)
@@ -148,11 +149,12 @@ func TestRunFetch_ShouldLoadSessionOfPromptedPhone(t *testing.T) {
 	require.NoError(t, os.WriteFile(cookiePath, []byte("invalid"), 0o600))
 
 	err := runFetch(t.Context(), &fetchConfig{
+		credentialStore: credentialStoreKeyring,
 		rootConfig:      &rootConfig{dataDir: dataDir, eventsDir: filepath.Join(dataDir, "events")},
 		saveCredentials: true,
 	}, strings.NewReader("+1234567890\n"))
 
-	require.ErrorContains(t, err, "failed to parse legacy cookies")
+	require.ErrorContains(t, err, "failed to parse cookie file")
 }
 
 func TestRunFetch_ShouldKeepDataWhenPhoneIsMissing(t *testing.T) {
@@ -163,14 +165,28 @@ func TestRunFetch_ShouldKeepDataWhenPhoneIsMissing(t *testing.T) {
 			require.NoError(t, os.MkdirAll(eventsDir, 0o755))
 
 			err := runFetch(t.Context(), &fetchConfig{
-				rootConfig: &rootConfig{dataDir: dataDir, eventsDir: eventsDir},
-				reset:      true,
+				credentialStore: credentialStoreKeyring,
+				rootConfig:      &rootConfig{dataDir: dataDir, eventsDir: eventsDir},
+				reset:           true,
 			}, strings.NewReader(input))
 
 			require.ErrorContains(t, err, "phone number")
 			assert.DirExists(t, eventsDir)
 		})
 	}
+}
+
+func TestRunFetch_ShouldRejectUnknownCredentialStoreBeforeReset(t *testing.T) {
+	eventsDir := t.TempDir()
+
+	err := runFetch(t.Context(), &fetchConfig{
+		rootConfig:      &rootConfig{eventsDir: eventsDir},
+		credentialStore: "cloud",
+		reset:           true,
+	}, strings.NewReader("+1234567890\n"))
+
+	require.ErrorContains(t, err, "invalid --credential-store")
+	assert.DirExists(t, eventsDir)
 }
 
 func TestHandleResetCredentials_ShouldDeleteFileInDataDir(t *testing.T) {

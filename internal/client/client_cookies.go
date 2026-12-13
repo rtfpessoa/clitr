@@ -32,10 +32,15 @@ type savedCookie struct {
 	SameSite int       `json:"ss,omitempty"`
 }
 
-// ResetCookies removes the saved session from the system keyring and the legacy file.
+// ResetCookies removes the saved session from the system keyring and the cookie file.
 // It attempts both so that one failure does not leave the other copy behind.
 func (c *Client) ResetCookies() error {
-	return errors.Join(deleteKeyringCookies(c.phoneNo), deleteCookieFile(c))
+	keyringErr := deleteKeyringCookies(c.phoneNo)
+	if keyringErr != nil && c.useCookieFile {
+		log.Warn("could not check the keyring for a saved session", zap.Error(keyringErr))
+		keyringErr = nil
+	}
+	return errors.Join(keyringErr, deleteCookieFile(c))
 }
 
 func deleteKeyringCookies(phoneNo string) error {
@@ -60,7 +65,7 @@ func (c *Client) cookieFilePath() string {
 	return filepath.Join(c.dataDir, "auth", fmt.Sprintf("cookies.%s.json", c.phoneNo))
 }
 
-// SaveCookies saves cookies to the system keyring (compressed)
+// SaveCookies saves cookies to the configured credential store.
 func (c *Client) SaveCookies() error {
 	if !c.saveCookies {
 		return nil
@@ -72,12 +77,50 @@ func (c *Client) SaveCookies() error {
 		return nil
 	}
 
+	if c.useCookieFile {
+		return writeCookieFile(c.cookieFilePath(), cookies)
+	}
+	return saveKeyringCookies(c.phoneNo, cookies)
+}
+
+func saveKeyringCookies(phoneNo string, cookies []savedCookie) error {
 	encoded, err := encodeCookies(cookies)
 	if err != nil {
 		return err
 	}
-	if err := keyring.Set(keyringService, keyringKeyPfx+c.phoneNo, encoded); err != nil {
-		return fmt.Errorf("failed to save cookies to keyring: %w", err)
+	if err := keyring.Set(keyringService, keyringKeyPfx+phoneNo, encoded); err != nil {
+		return fmt.Errorf("failed to save cookies to keyring (use --credential-store file if this system has none): %w", err)
+	}
+	return nil
+}
+
+// writeCookieFile replaces the file in one step so that an interrupted write
+// cannot leave a truncated session.
+func writeCookieFile(path string, cookies []savedCookie) (err error) {
+	data, err := json.Marshal(cookies)
+	if err != nil {
+		return fmt.Errorf("failed to marshal cookies: %w", err)
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("failed to create auth directory: %w", err)
+	}
+	// os.CreateTemp creates the file with mode 0600.
+	file, err := os.CreateTemp(dir, "cookies-*.tmp")
+	if err != nil {
+		return fmt.Errorf("failed to create cookie file: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.Remove(file.Name()))
+		}
+	}()
+	_, writeErr := file.Write(data)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return fmt.Errorf("failed to write cookie file: %w", err)
+	}
+	if err := os.Rename(file.Name(), path); err != nil {
+		return fmt.Errorf("failed to replace cookie file: %w", err)
 	}
 	return nil
 }
@@ -100,8 +143,14 @@ func encodeCookies(cookies []savedCookie) (string, error) {
 	return base64.StdEncoding.EncodeToString(compressed.Bytes()), nil
 }
 
-// loadCookies loads cookies from system keyring, with fallback to legacy file for migration
+// loadCookies loads cookies from the configured store. The keyring store also
+// moves an existing cookie file into the keyring.
 func (c *Client) loadCookies() error {
+	if c.useCookieFile {
+		_, err := c.loadCookieFile()
+		return err
+	}
+
 	keyringKey := keyringKeyPfx + c.phoneNo
 
 	// Try keyring first
@@ -124,27 +173,34 @@ func (c *Client) loadCookies() error {
 }
 
 func (c *Client) loadLegacyCookies() error {
-	legacyPath := c.cookieFilePath()
-	fileData, err := readLegacyCookieFile(legacyPath)
+	found, err := c.loadCookieFile()
 	if err != nil {
 		return err
 	}
-	if fileData != nil {
-		if err := c.parseCookiesIntoJar(fileData); err != nil {
-			return fmt.Errorf("failed to parse legacy cookies: %w", err)
-		}
-		migrateLegacyCookies(c, legacyPath)
+	if found {
+		migrateLegacyCookies(c, c.cookieFilePath())
 	}
 	return nil
 }
 
-func readLegacyCookieFile(path string) ([]byte, error) {
+func (c *Client) loadCookieFile() (bool, error) {
+	data, err := readCookieFile(c.cookieFilePath())
+	if err != nil || data == nil {
+		return false, err
+	}
+	if err := c.parseCookiesIntoJar(data); err != nil {
+		return false, fmt.Errorf("failed to parse cookie file: %w", err)
+	}
+	return true, nil
+}
+
+func readCookieFile(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to read legacy cookie file: %w", err)
+		return nil, fmt.Errorf("failed to read cookie file: %w", err)
 	}
 	return data, nil
 }

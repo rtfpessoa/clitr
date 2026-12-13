@@ -2,8 +2,10 @@ package client
 
 import (
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,7 +15,7 @@ import (
 
 const testPhone = "+1234567890"
 
-func writeCookieFile(t *testing.T, dataDir, content string) string {
+func seedCookieFile(t *testing.T, dataDir, content string) string {
 	t.Helper()
 	path := filepath.Join(dataDir, "auth", "cookies."+testPhone+".json")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
@@ -48,7 +50,7 @@ func TestResetCookies(t *testing.T) {
 				failKeyring(t, tt.keyringErr)
 			}
 			dir := t.TempDir()
-			path := writeCookieFile(t, dir, "[]")
+			path := seedCookieFile(t, dir, "[]")
 			c, err := NewClient(testPhone, dir, false)
 			require.NoError(t, err)
 
@@ -66,11 +68,84 @@ func TestResetCookies(t *testing.T) {
 func TestResetCookies_ShouldIgnoreWorkingDirectoryWhenDataDirIsEmpty(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	path := writeCookieFile(t, dir, "[]")
+	path := seedCookieFile(t, dir, "[]")
 	c, err := NewClient(testPhone, "", false)
 	require.NoError(t, err)
 
 	require.NoError(t, c.ResetCookies())
 
 	assert.FileExists(t, path)
+}
+
+func TestCookieFileStore_ShouldKeepSessionWithoutKeyring(t *testing.T) {
+	failKeyring(t, errors.New("keyring unavailable"))
+	dir := t.TempDir()
+	first, err := NewClient(testPhone, dir, true, WithCookieFile())
+	require.NoError(t, err)
+	stubAPI(first, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Add("Set-Cookie", "tr_session=s; Path=/")
+	})
+	require.NoError(t, first.refreshWebSession())
+
+	for range 2 {
+		restarted, err := NewClient(testPhone, dir, true, WithCookieFile())
+		require.NoError(t, err)
+		assert.Equal(t, map[string][]string{"tr_session": {"s"}}, sentCookies(restarted, testAccountPath))
+	}
+	entries, err := os.ReadDir(filepath.Dir(first.cookieFilePath()))
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "temporary files must not remain")
+}
+
+func TestCookieFileStore_ShouldRestrictPermissionsWhenReplacingFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not use Unix file modes")
+	}
+	dir := t.TempDir()
+	path := seedCookieFile(t, dir, `[{"n":"tr_session","v":"s","p":"/"}]`)
+	require.NoError(t, os.Chmod(path, 0o644))
+	c, err := NewClient(testPhone, dir, true, WithCookieFile())
+	require.NoError(t, err)
+
+	require.NoError(t, c.SaveCookies())
+
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}
+
+func TestCookieFileStore_ShouldResetWithoutKeyring(t *testing.T) {
+	failKeyring(t, errors.New("keyring unavailable"))
+	dir := t.TempDir()
+	path := seedCookieFile(t, dir, "[]")
+	c, err := NewClient(testPhone, dir, false, WithCookieFile())
+	require.NoError(t, err)
+
+	require.NoError(t, c.ResetCookies())
+
+	assert.NoFileExists(t, path)
+}
+
+func TestKeyringStore_ShouldDeleteFileOnlyAfterMigration(t *testing.T) {
+	const content = `[{"n":"tr_session","v":"s","p":"/"}]`
+	t.Run("should move file when keyring works", func(t *testing.T) {
+		keyring.MockInit()
+		dir := t.TempDir()
+		path := seedCookieFile(t, dir, content)
+
+		newSavingClient(t, dir)
+
+		assert.NoFileExists(t, path)
+		assert.True(t, hasSavedSession())
+	})
+	t.Run("should keep file when keyring fails", func(t *testing.T) {
+		failKeyring(t, errors.New("keyring unavailable"))
+		dir := t.TempDir()
+		path := seedCookieFile(t, dir, content)
+
+		c := newSavingClient(t, dir)
+
+		assert.FileExists(t, path)
+		require.ErrorContains(t, c.SaveCookies(), "--credential-store file")
+	})
 }
