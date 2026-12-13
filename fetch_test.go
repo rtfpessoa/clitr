@@ -114,20 +114,41 @@ func TestLoadMetadata_NoFile(t *testing.T) {
 	assert.Nil(t, meta)
 }
 
-func TestHandleResetData_Reset(t *testing.T) {
-	tmpDir := t.TempDir()
+func TestRunFetch_ShouldDeleteOnlyEventsWhenResettingData(t *testing.T) {
+	dataDir := t.TempDir()
+	eventsDir := filepath.Join(dataDir, "events")
+	unrelated := filepath.Join(dataDir, "notes.txt")
+	event := filepath.Join(eventsDir, "event.json")
+	require.NoError(t, os.MkdirAll(eventsDir, 0o755))
+	require.NoError(t, os.WriteFile(unrelated, []byte("keep"), 0o600))
+	require.NoError(t, os.WriteFile(event, []byte("{}"), 0o600))
+	// An unreadable saved session stops the command after the reset, before any request.
+	cookiePath := filepath.Join(dataDir, "auth", "cookies.+1234567890.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(cookiePath), 0o700))
+	require.NoError(t, os.WriteFile(cookiePath, []byte("invalid"), 0o600))
 
-	// Create a file in the directory
-	testFile := filepath.Join(tmpDir, "test.txt")
-	err := os.WriteFile(testFile, []byte("test"), 0644)
-	require.NoError(t, err)
+	err := runFetch(t.Context(), &fetchConfig{
+		rootConfig:      &rootConfig{dataDir: dataDir, eventsDir: eventsDir},
+		phoneNo:         "+1234567890",
+		saveCredentials: true,
+		resetData:       true,
+	})
 
-	err = handleResetData(true, tmpDir)
-	require.NoError(t, err)
+	require.ErrorContains(t, err, "failed to parse legacy cookies")
+	assert.NoDirExists(t, eventsDir)
+	assert.FileExists(t, unrelated)
+	assert.FileExists(t, cookiePath)
+}
 
-	// Directory should be removed
-	_, err = os.Stat(tmpDir)
-	assert.True(t, os.IsNotExist(err))
+func TestHandleResetCredentials_ShouldDeleteFileInDataDir(t *testing.T) {
+	dataDir := t.TempDir()
+	path := filepath.Join(dataDir, "auth", "cookies.+1234567890.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte("[]"), 0o600))
+
+	require.NoError(t, handleResetCredentials(true, "+1234567890", dataDir))
+
+	assert.NoFileExists(t, path)
 }
 
 func TestHandleResetData_NoReset(t *testing.T) {

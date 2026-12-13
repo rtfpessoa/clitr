@@ -32,16 +32,32 @@ type savedCookie struct {
 	SameSite int       `json:"ss,omitempty"`
 }
 
-// ResetCookies removes the saved session from the system keyring.
+// ResetCookies removes the saved session from the system keyring and the legacy file.
+// It attempts both so that one failure does not leave the other copy behind.
 func (c *Client) ResetCookies() error {
-	keyringKey := keyringKeyPfx + c.phoneNo
-	if err := keyring.Delete(keyringService, keyringKey); err != nil {
-		if errors.Is(err, keyring.ErrNotFound) {
-			return nil // Nothing to delete
-		}
+	return errors.Join(deleteKeyringCookies(c.phoneNo), deleteCookieFile(c))
+}
+
+func deleteKeyringCookies(phoneNo string) error {
+	err := keyring.Delete(keyringService, keyringKeyPfx+phoneNo)
+	if err != nil && !errors.Is(err, keyring.ErrNotFound) {
 		return fmt.Errorf("failed to delete cookies from keyring: %w", err)
 	}
 	return nil
+}
+
+func deleteCookieFile(c *Client) error {
+	if c.dataDir == "" {
+		return nil
+	}
+	if err := os.Remove(c.cookieFilePath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("failed to delete cookie file: %w", err)
+	}
+	return nil
+}
+
+func (c *Client) cookieFilePath() string {
+	return filepath.Join(c.dataDir, "auth", fmt.Sprintf("cookies.%s.json", c.phoneNo))
 }
 
 // SaveCookies saves cookies to the system keyring (compressed)
@@ -127,7 +143,7 @@ func (c *Client) loadCookies() error {
 }
 
 func (c *Client) loadLegacyCookies() error {
-	legacyPath := filepath.Join(c.dataDir, "auth", fmt.Sprintf("cookies.%s.json", c.phoneNo))
+	legacyPath := c.cookieFilePath()
 	fileData, err := readLegacyCookieFile(legacyPath)
 	if err != nil {
 		return err
