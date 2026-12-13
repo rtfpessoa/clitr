@@ -44,6 +44,9 @@ func (c *Client) refreshWebSession() error {
 	}
 
 	c.webSessionTokenExpires = time.Now().Add(webSessionLifetime)
+	if err := c.SaveCookies(); err != nil {
+		log.Warn("failed to save refreshed session cookies", zap.Error(err))
+	}
 	return nil
 }
 

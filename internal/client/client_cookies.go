@@ -66,12 +66,7 @@ func (c *Client) SaveCookies() error {
 		return nil
 	}
 
-	parsedURL, err := url.Parse(cookiesHost)
-	if err != nil {
-		return err
-	}
-	cookies := c.httpClient.Jar.Cookies(parsedURL)
-
+	cookies := c.jar.snapshot()
 	if len(cookies) == 0 {
 		// No cookies to save - this is normal on first run
 		return nil
@@ -87,22 +82,8 @@ func (c *Client) SaveCookies() error {
 	return nil
 }
 
-func encodeCookies(cookies []*http.Cookie) (string, error) {
-	var cookieList []savedCookie
-	for _, cookie := range cookies {
-		cookieList = append(cookieList, savedCookie{
-			Name:     cookie.Name,
-			Value:    cookie.Value,
-			Path:     cookie.Path,
-			Domain:   cookie.Domain,
-			Expires:  cookie.Expires,
-			Secure:   cookie.Secure,
-			HttpOnly: cookie.HttpOnly,
-			SameSite: int(cookie.SameSite),
-		})
-	}
-
-	jsonData, err := json.Marshal(cookieList)
+func encodeCookies(cookies []savedCookie) (string, error) {
+	jsonData, err := json.Marshal(cookies)
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal cookies: %w", err)
 	}
@@ -221,6 +202,12 @@ func (c *Client) parseCookiesIntoJar(data []byte) error {
 
 	var cookies []*http.Cookie
 	for _, sc := range cookieList {
+		if sc.Path == "" {
+			// Older versions did not save the scope. Guessing it would leave a stale
+			// copy next to the cookie the server sets on refresh.
+			log.Debug("ignoring saved cookie without a path", zap.String("cookie", sc.Name))
+			continue
+		}
 		cookies = append(cookies, &http.Cookie{
 			Name:     sc.Name,
 			Value:    sc.Value,
