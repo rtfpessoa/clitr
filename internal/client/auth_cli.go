@@ -3,15 +3,34 @@ package client
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/rtfpessoa/clitr/internal/log"
+	"go.uber.org/zap"
 )
 
+// AuthenticateClient resumes the saved session or logs in interactively.
 func (c *Client) AuthenticateClient() error {
+	err := c.resumeOrLogin()
+	var rateLimitErr *RateLimitError
+	if errors.As(err, &rateLimitErr) {
+		if saveErr := c.saveLoginCooldown(rateLimitErr.RetryAfter); saveErr != nil {
+			log.Warn("failed to save login cooldown", zap.Error(saveErr))
+		}
+	}
+	return err
+}
+
+func (c *Client) resumeOrLogin() error {
 	log.Info("Connecting to Trade Republic")
-	if c.saveCookies && c.resumeWebSession() {
+	resumed, err := c.resumeWebSession()
+	if err != nil {
+		return err
+	}
+	if resumed {
 		log.Info("Resumed existing session from saved cookies")
 		return nil
 	}
@@ -19,6 +38,9 @@ func (c *Client) AuthenticateClient() error {
 }
 
 func (c *Client) loginInteractively() error {
+	if wait := c.remainingLoginCooldown(); wait > 0 {
+		return fmt.Errorf("login blocked after a rate limit, try again in %s", wait.Round(time.Second))
+	}
 	log.Info("Initiating login")
 	input := bufio.NewReader(c.stdinReader)
 	pin, err := promptPIN(input)
@@ -32,7 +54,11 @@ func (c *Client) loginInteractively() error {
 	if err != nil {
 		return fmt.Errorf("login failed: %w", err)
 	}
-	return finishInteractiveLogin(c, input, challenge)
+	if err := finishInteractiveLogin(c, input, challenge); err != nil {
+		return err
+	}
+	c.clearLoginCooldown()
+	return nil
 }
 
 func finishInteractiveLogin(c *Client, input *bufio.Reader, challenge LoginChallenge) error {

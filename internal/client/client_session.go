@@ -1,9 +1,11 @@
 package client
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -12,7 +14,10 @@ import (
 	"go.uber.org/zap"
 )
 
-const webSessionLifetime = 290 * time.Second
+const (
+	webSessionLifetime = 290 * time.Second
+	maxErrorBodyBytes  = 512
+)
 
 // setAPIHost replaces the API host in tests.
 func (c *Client) setAPIHost(host string) {
@@ -40,7 +45,7 @@ func (c *Client) refreshWebSession() error {
 	defer closeBody(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
-		return sessionRefreshError(c, resp)
+		return sessionResponseError(c, resp, "session refresh")
 	}
 
 	c.webSessionTokenExpires = time.Now().Add(webSessionLifetime)
@@ -50,20 +55,36 @@ func (c *Client) refreshWebSession() error {
 	return nil
 }
 
-func sessionRefreshError(c *Client, resp *http.Response) error {
-	bodyText, err := io.ReadAll(resp.Body)
+// errServerUnavailable marks failures that say nothing about the saved session.
+var errServerUnavailable = errors.New("Trade Republic is unavailable")
+
+func sessionResponseError(c *Client, resp *http.Response, action string) error {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxV2ResponseBytes))
 	if err != nil {
 		log.Error("failed to read response body", zap.Error(err))
 	}
-	if strings.Contains(string(bodyText), "AUTHENTICATION_ERROR") {
-		if err := c.ResetCookies(); err == nil {
-			log.Debug("cookies reset successfully")
-			return ErrCookiesReset
-		} else {
-			log.Error("failed to reset cookies", zap.Error(err))
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized || strings.Contains(string(body), "AUTHENTICATION_ERROR"):
+		// The server's answer is final. Failing to delete the stored copy must not
+		// prevent a new login.
+		if err := c.ResetCookies(); err != nil {
+			log.Warn("failed to delete expired session", zap.Error(err))
 		}
+		return ErrCookiesReset
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return fmt.Errorf("%s failed: %w", action, newRateLimitError(resp))
+	case resp.StatusCode >= http.StatusInternalServerError:
+		return fmt.Errorf("%s failed with status %d: %w", action, resp.StatusCode, errServerUnavailable)
+	default:
+		return fmt.Errorf("%s failed with status %d: %s", action, resp.StatusCode, body[:min(len(body), maxErrorBodyBytes)])
 	}
-	return fmt.Errorf("session refresh failed with status %d: %s", resp.StatusCode, bodyText)
+}
+
+// isTemporary reports whether the saved session may still be valid after err.
+func isTemporary(err error) bool {
+	var requestErr *url.Error
+	var rateLimitErr *RateLimitError
+	return errors.Is(err, errServerUnavailable) || errors.As(err, &requestErr) || errors.As(err, &rateLimitErr)
 }
 
 // WebRequest makes an authenticated web request
@@ -91,7 +112,7 @@ func (c *Client) Settings() (map[string]interface{}, error) {
 	defer closeBody(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("settings request failed with status %d", resp.StatusCode)
+		return nil, sessionResponseError(c, resp, "settings request")
 	}
 
 	var result map[string]interface{}

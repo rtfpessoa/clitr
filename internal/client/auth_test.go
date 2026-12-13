@@ -32,13 +32,17 @@ func TestResumeWebSession_ValidSession(t *testing.T) {
 		mustParseURL("https://api.traderepublic.com/api/v1/auth/web"),
 		[]*http.Cookie{{Name: "session", Value: "test-session"}},
 	)
-	assert.True(t, c.resumeWebSession())
+	resumed, err := c.resumeWebSession()
+	require.NoError(t, err)
+	assert.True(t, resumed)
 }
 
 func TestResumeWebSession_InvalidSession(t *testing.T) {
 	c, err := NewClient("+1234567890", t.TempDir(), false)
 	require.NoError(t, err)
-	assert.False(t, c.resumeWebSession())
+	resumed, err := c.resumeWebSession()
+	require.NoError(t, err)
+	assert.False(t, resumed)
 }
 
 func mustParseURL(rawURL string) *url.URL {
