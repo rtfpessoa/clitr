@@ -70,7 +70,7 @@ clitr fetch --phone "+4912345678" --incremental
 # Reset everything (credentials + data) and fetch fresh
 clitr fetch --phone "+4912345678" --reset
 
-# Reset only credentials (clear saved session from keyring)
+# Reset only credentials (clear saved session)
 clitr fetch --phone "+4912345678" --reset-credentials
 
 # Reset only data (delete transaction files)
@@ -84,8 +84,8 @@ clitr fetch --phone "+4912345678" --reset-data
 | `--save-credentials` | `-s` | Save session cookies for future use |
 | `--incremental` | `-i` | Fetch only new transactions |
 | `--reset` | `-r` | Reset all: clear credentials and delete transaction data |
-| `--reset-credentials` | | Clear saved credentials from system keyring |
-| `--reset-data` | | Delete transaction data from disk |
+| `--reset-credentials` | | Clear saved session from the system keyring and data directory |
+| `--reset-data` | | Delete transaction data (the `events/` directory) |
 
 ### Serve Command
 

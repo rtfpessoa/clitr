@@ -65,7 +65,7 @@ func NewFetchCmd(rootConfig *rootConfig) *cobra.Command {
 	fetchCmd.PersistentFlags().BoolVarP(&fetchConfig.saveCredentials, saveCredentialsFlagKeyLong, saveCredentialsFlagKeyShort, false, "Save session cookies for future use")
 	fetchCmd.PersistentFlags().BoolVarP(&fetchConfig.incremental, incrementalFlagKeyLong, incrementalFlagKeyShort, false, "Fetch only new transactions and update pending ones")
 	fetchCmd.PersistentFlags().BoolVarP(&fetchConfig.reset, resetFlagKeyLong, resetFlagKeyShort, false, "Reset all: clear credentials and delete transaction data")
-	fetchCmd.PersistentFlags().BoolVar(&fetchConfig.resetCredentials, resetCredentialsFlagKeyLong, false, "Clear saved credentials from system keyring")
+	fetchCmd.PersistentFlags().BoolVar(&fetchConfig.resetCredentials, resetCredentialsFlagKeyLong, false, "Clear saved session from the system keyring and data directory")
 	fetchCmd.PersistentFlags().BoolVar(&fetchConfig.resetData, resetDataFlagKeyLong, false, "Delete transaction data from disk")
 
 	fetchCmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -80,11 +80,11 @@ func runFetch(ctx context.Context, config *fetchConfig) error {
 	resetData := config.resetData || config.reset
 	resetCredentials := config.resetCredentials || config.reset
 
-	if err := handleResetData(resetData, config.dataDir); err != nil {
+	if err := handleResetData(resetData, config.eventsDir); err != nil {
 		return err
 	}
 
-	if err := handleResetCredentials(resetCredentials, config.phoneNo); err != nil {
+	if err := handleResetCredentials(resetCredentials, config.phoneNo, config.dataDir); err != nil {
 		return err
 	}
 
@@ -116,28 +116,27 @@ func runFetch(ctx context.Context, config *fetchConfig) error {
 	return saveRawEvents(rawEvents, config.eventsDir)
 }
 
-func handleResetData(reset bool, dir string) error {
+func handleResetData(reset bool, eventsDir string) error {
 	if !reset {
 		return nil
 	}
 
-	log.Info("Resetting data directory", zap.String("dir", dir))
-	if err := os.RemoveAll(dir); err != nil {
-		log.Error("failed to remove data directory", zap.Error(err))
-		return err
+	log.Info("Resetting transaction data", zap.String("dir", eventsDir))
+	if err := os.RemoveAll(eventsDir); err != nil {
+		return fmt.Errorf("failed to remove transaction data: %w", err)
 	}
 
 	return nil
 }
 
-func handleResetCredentials(reset bool, phoneNo string) error {
+func handleResetCredentials(reset bool, phoneNo, dataDir string) error {
 	if !reset {
 		return nil
 	}
 
-	log.Info("Resetting credentials from keyring", zap.String("phone", phoneNo))
+	log.Info("Resetting saved credentials", zap.String("phone", phoneNo))
 	// Create a temporary client just to reset credentials
-	tempClient, err := client.NewClient(phoneNo, "", false)
+	tempClient, err := client.NewClient(phoneNo, dataDir, false)
 	if err != nil {
 		return fmt.Errorf("failed to create client for credential reset: %w", err)
 	}
