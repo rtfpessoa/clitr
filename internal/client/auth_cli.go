@@ -43,9 +43,12 @@ func (c *Client) loginInteractively() error {
 	}
 	log.Info("Initiating login")
 	input := bufio.NewReader(c.stdinReader)
-	pin, err := promptPIN(input)
-	if err != nil {
-		return fmt.Errorf("login failed: %w", err)
+	pin := c.pin
+	if pin == "" {
+		var err error
+		if pin, err = promptPIN(input); err != nil {
+			return fmt.Errorf("login failed: %w", err)
+		}
 	}
 	if err := c.jar.clear(); err != nil {
 		return fmt.Errorf("login failed: %w", err)

@@ -64,6 +64,9 @@ clitr fetch --phone "+4912345678"
 # Save session for future use (avoids re-authenticating)
 clitr fetch --phone "+4912345678" --save-credentials
 
+# Read the PIN from a file that contains only the PIN
+clitr fetch --phone "+4912345678" --pin-file /run/secrets/clitr-pin
+
 # Save session on a system without a keyring, such as a container
 clitr fetch --phone "+4912345678" --save-credentials --credential-store file
 
@@ -84,6 +87,7 @@ clitr fetch --phone "+4912345678" --reset-data
 | Flag | Short | Description |
 |------|-------|-------------|
 | `--phone` | | Phone number in international format (e.g., `+4912345678`) |
+| `--pin-file` | | Read the PIN from a file instead of prompting |
 | `--save-credentials` | `-s` | Save session cookies for future use |
 | `--credential-store` | | Where `--save-credentials` stores the session: `keyring` (default) or `file` |
 | `--incremental` | `-i` | Fetch only new transactions |
@@ -217,7 +221,7 @@ The exported CSV uses semicolon (`;`) as delimiter and contains:
   - **macOS**: Keychain Services (hardware-backed, Touch ID support)
   - **Linux**: Secret Service API (GNOME Keyring, KWallet)
   - **Windows**: Windows Credential Manager
-- **No Password Storage**: Your PIN is never stored on disk
+- **No Password Storage**: `clitr` never writes your PIN to disk. `--pin-file` reads a file that you create and manage, so restrict it with `chmod 600`. You still approve each login in the app or enter an authenticator code
 - **Automatic Migration**: Existing plaintext cookie files are automatically migrated to the system keyring, unless you use `--credential-store file`
 - **Plaintext Cookie File (opt-in)**: `--credential-store file` saves the session unencrypted in `<data-dir>/auth/`, readable only by your user. Anyone who can read that file can use the session until it expires. Use it only on systems without a keyring
 - **Web UI Hardening** (when using `serve`):
