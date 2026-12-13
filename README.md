@@ -244,6 +244,10 @@ Session cookies are stored in your system keyring, not on the filesystem.
 - If prompted, enter the code from your authenticator app
 - If the API reports `MISSING_REQUIRED_HEADER` or `CLIENT_VERSION_OUTDATED`, the web app version in `internal/client/auth_v2.go` may need updating
 
+### "Login blocked after a rate limit" error
+- Trade Republic answered with HTTP 429. `clitr` waits for the time the server requested, or 10 minutes, before it sends another login request
+- A saved session that is still valid keeps working during the wait
+
 ### "Session expired" error
 - Your saved session has expired, re-authenticate with `--save-credentials`
 - Or run without `--save-credentials` to authenticate fresh each time

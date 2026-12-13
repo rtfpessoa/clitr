@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"strings"
 
 	"github.com/rtfpessoa/clitr/internal/log"
@@ -30,25 +29,24 @@ func promptPIN(reader *bufio.Reader) (string, error) {
 	return strings.TrimSpace(pin), nil
 }
 
-// resumeWebSession attempts to resume a session using saved cookies.
-func (c *Client) resumeWebSession() bool {
-	if !c.saveCookies {
-		return false
-	}
-
-	parsedURL, _ := url.Parse(cookiesHost)
-	cookies := c.httpClient.Jar.Cookies(parsedURL)
-	if len(cookies) == 0 {
-		return false
+// resumeWebSession reports whether the saved session works. It returns an error
+// only when the session could not be checked and may still be valid.
+func (c *Client) resumeWebSession() (bool, error) {
+	if !c.saveCookies || len(c.jar.snapshot()) == 0 {
+		return false, nil
 	}
 
 	_, err := c.Settings()
-	if err != nil {
-		if errors.Is(err, ErrCookiesReset) {
-			return false
-		}
-		log.Error("Failed to get settings", zap.Error(err))
-		return false
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, ErrCookiesReset):
+		log.Info("Saved session expired")
+		return false, nil
+	case isTemporary(err):
+		return false, fmt.Errorf("could not check saved session: %w", err)
+	default:
+		log.Warn("Saved session was rejected, logging in again", zap.Error(err))
+		return false, nil
 	}
-	return true
 }
