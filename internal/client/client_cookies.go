@@ -81,7 +81,11 @@ func (c *Client) SaveCookies() error {
 	if c.useCookieFile {
 		return writeCookieFile(c.cookieFilePath(), cookies)
 	}
-	return saveKeyringCookies(c.phoneNo, cookies)
+	if err := saveKeyringCookies(c.phoneNo, cookies); err != nil {
+		return err
+	}
+	// Do not leave a plaintext copy behind once the keyring has the session.
+	return deleteCookieFile(c)
 }
 
 func saveKeyringCookies(phoneNo string, cookies []savedCookie) error {
@@ -179,7 +183,7 @@ func (c *Client) loadLegacyCookies() error {
 		return err
 	}
 	if found {
-		migrateLegacyCookies(c, c.cookieFilePath())
+		migrateLegacyCookies(c)
 	}
 	return nil
 }
@@ -206,15 +210,15 @@ func readCookieFile(path string) ([]byte, error) {
 	return data, nil
 }
 
-func migrateLegacyCookies(c *Client, legacyPath string) {
-	if saveErr := c.SaveCookies(); saveErr != nil {
-		log.Warn("failed to migrate cookies to keyring, keeping legacy file", zap.Error(saveErr))
-		return
+func migrateLegacyCookies(c *Client) {
+	// SaveCookies does nothing when the file had no usable cookies, so delete the
+	// file here too.
+	err := c.SaveCookies()
+	if err == nil {
+		err = deleteCookieFile(c)
 	}
-
-	// Migration successful - delete legacy file
-	if removeErr := os.Remove(legacyPath); removeErr != nil {
-		log.Warn("failed to remove legacy cookie file after migration", zap.Error(removeErr))
+	if err != nil {
+		log.Warn("failed to move cookie file to keyring", zap.Error(err))
 		return
 	}
 	if len(c.jar.snapshot()) == 0 {
