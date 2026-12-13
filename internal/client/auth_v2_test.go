@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -147,18 +148,19 @@ func TestAuthenticateClientUsesV2PushApproval(t *testing.T) {
 	c, err := NewClient("+4912345678", t.TempDir(), false)
 	require.NoError(t, err)
 	c.setAPIHost(server.URL)
-	c.setStdinReader(strings.NewReader("1234\n"))
+	c.SetStdinReader(strings.NewReader("1234\n"))
 	require.NoError(t, c.AuthenticateClient())
 	assert.Equal(t, 2, polls)
 }
 
-func TestAuthenticateClientUsesPromptedPhoneNumber(t *testing.T) {
+func TestAuthenticateClientSharesBufferedInput(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v2/auth/web/login":
 			var body map[string]string
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 			assert.Equal(t, "+4912345678", body["phoneNumber"])
+			assert.Equal(t, "1234", body["pin"])
 			_, _ = w.Write([]byte(`{"processId":"process-4"}`))
 		case "/api/v2/auth/web/login/processes/process-4":
 			_, _ = w.Write([]byte(`{"status":"CONFIRMED"}`))
@@ -169,12 +171,14 @@ func TestAuthenticateClientUsesPromptedPhoneNumber(t *testing.T) {
 	}))
 	defer server.Close()
 
-	c, err := NewClient("", t.TempDir(), false)
+	input := bufio.NewReader(strings.NewReader("+4912345678\n1234\n"))
+	phoneNo, err := input.ReadString('\n')
+	require.NoError(t, err)
+	c, err := NewClient(strings.TrimSpace(phoneNo), t.TempDir(), false)
 	require.NoError(t, err)
 	c.setAPIHost(server.URL)
-	c.setStdinReader(strings.NewReader("+4912345678\n1234\n"))
+	c.SetStdinReader(input)
 	require.NoError(t, c.AuthenticateClient())
-	assert.Equal(t, "+4912345678", c.phoneNo)
 }
 
 func TestAuthenticateClientReadsAuthenticatorCodeAfterPIN(t *testing.T) {
@@ -200,7 +204,7 @@ func TestAuthenticateClientReadsAuthenticatorCodeAfterPIN(t *testing.T) {
 	c, err := NewClient("+4912345678", t.TempDir(), false)
 	require.NoError(t, err)
 	c.setAPIHost(server.URL)
-	c.setStdinReader(strings.NewReader("1234\n123456\n"))
+	c.SetStdinReader(strings.NewReader("1234\n123456\n"))
 	require.NoError(t, c.AuthenticateClient())
 	assert.Equal(t, "123456", gotCode)
 }

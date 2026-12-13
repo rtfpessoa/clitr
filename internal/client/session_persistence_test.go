@@ -132,7 +132,7 @@ func TestLogin_ShouldDiscardPreviousCookies(t *testing.T) {
 	path := writeCookieFile(t, dir, `[{"n":"tr_session","v":"stale","p":"/"}]`)
 	c := newSavingClient(t, dir)
 	require.NoFileExists(t, path)
-	c.setStdinReader(strings.NewReader("1234\n"))
+	c.SetStdinReader(strings.NewReader("1234\n"))
 	stubAPI(c, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/auth/web/session":

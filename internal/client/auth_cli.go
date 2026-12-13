@@ -21,17 +21,14 @@ func (c *Client) AuthenticateClient() error {
 func (c *Client) loginInteractively() error {
 	log.Info("Initiating login")
 	input := bufio.NewReader(c.stdinReader)
-	phoneNo, pin, err := collectPinWithReader(input, c.phoneNo)
+	pin, err := promptPIN(input)
 	if err != nil {
 		return fmt.Errorf("login failed: %w", err)
-	}
-	if c.phoneNo == "" {
-		c.phoneNo = phoneNo
 	}
 	if err := c.jar.clear(); err != nil {
 		return fmt.Errorf("login failed: %w", err)
 	}
-	challenge, err := c.InitiateWebLoginV2(phoneNo, pin)
+	challenge, err := c.InitiateWebLoginV2(c.phoneNo, pin)
 	if err != nil {
 		return fmt.Errorf("login failed: %w", err)
 	}
