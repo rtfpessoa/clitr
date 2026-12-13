@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"strings"
 
 	"github.com/rtfpessoa/clitr/internal/client"
 	"github.com/rtfpessoa/clitr/internal/fetch"
@@ -69,29 +73,30 @@ func NewFetchCmd(rootConfig *rootConfig) *cobra.Command {
 	fetchCmd.PersistentFlags().BoolVar(&fetchConfig.resetData, resetDataFlagKeyLong, false, "Delete transaction data from disk")
 
 	fetchCmd.RunE = func(cmd *cobra.Command, args []string) error {
-		return runFetch(cmd.Context(), fetchConfig)
+		return runFetch(cmd.Context(), fetchConfig, cmd.InOrStdin())
 	}
 
 	return fetchCmd
 }
 
-func runFetch(ctx context.Context, config *fetchConfig) error {
-	// Handle reset flags
-	resetData := config.resetData || config.reset
-	resetCredentials := config.resetCredentials || config.reset
-
-	if err := handleResetData(resetData, config.eventsDir); err != nil {
-		return err
-	}
-
-	if err := handleResetCredentials(resetCredentials, config.phoneNo, config.dataDir); err != nil {
-		return err
-	}
-
-	trclient, err := client.NewClient(config.phoneNo, config.dataDir, config.saveCredentials)
+func runFetch(ctx context.Context, config *fetchConfig, stdin io.Reader) error {
+	input := bufio.NewReader(stdin)
+	// The saved session is stored per phone number, so resolve it before anything
+	// reads or resets that session.
+	phoneNo, err := resolvePhoneNumber(config.phoneNo, input)
 	if err != nil {
 		return err
 	}
+
+	if err := handleResets(config, phoneNo); err != nil {
+		return err
+	}
+
+	trclient, err := client.NewClient(phoneNo, config.dataDir, config.saveCredentials)
+	if err != nil {
+		return err
+	}
+	trclient.SetStdinReader(input)
 	defer func(client *client.Client) {
 		err := client.Close()
 		if err != nil {
@@ -114,6 +119,29 @@ func runFetch(ctx context.Context, config *fetchConfig) error {
 	}
 
 	return saveRawEvents(rawEvents, config.eventsDir)
+}
+
+func resolvePhoneNumber(phoneNo string, input *bufio.Reader) (string, error) {
+	if phoneNo == "" {
+		fmt.Print("Phone number (international format, e.g., +4912345678): ")
+		line, err := input.ReadString('\n')
+		if err != nil {
+			return "", fmt.Errorf("failed to read phone number: %w", err)
+		}
+		phoneNo = line
+	}
+	phoneNo = strings.TrimSpace(phoneNo)
+	if phoneNo == "" {
+		return "", errors.New("phone number is required")
+	}
+	return phoneNo, nil
+}
+
+func handleResets(config *fetchConfig, phoneNo string) error {
+	if err := handleResetData(config.resetData || config.reset, config.eventsDir); err != nil {
+		return err
+	}
+	return handleResetCredentials(config.resetCredentials || config.reset, phoneNo, config.dataDir)
 }
 
 func handleResetData(reset bool, eventsDir string) error {
