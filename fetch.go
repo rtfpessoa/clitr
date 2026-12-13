@@ -83,6 +83,9 @@ func NewFetchCmd(rootConfig *rootConfig) *cobra.Command {
 	fetchCmd.PersistentFlags().BoolVar(&fetchConfig.resetData, resetDataFlagKeyLong, false, "Delete transaction data from disk")
 
 	fetchCmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed(pinFileFlagKeyLong) && fetchConfig.pinFile == "" {
+			return fmt.Errorf("--%s cannot be empty, to enter the PIN at the prompt do not pass the flag", pinFileFlagKeyLong)
+		}
 		return runFetch(cmd.Context(), fetchConfig, cmd.InOrStdin())
 	}
 

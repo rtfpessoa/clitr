@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -80,5 +81,19 @@ func TestRunFetch_ShouldKeepDataWhenPINFileIsInvalid(t *testing.T) {
 	}, strings.NewReader("+1234567890\n1234\n"))
 
 	require.ErrorContains(t, err, "failed to open PIN file")
+	assert.DirExists(t, eventsDir)
+}
+
+func TestFetchCmd_ShouldRejectEmptyPINFilePath(t *testing.T) {
+	eventsDir := t.TempDir()
+	cmd := NewFetchCmd(&rootConfig{eventsDir: eventsDir})
+	cmd.SetArgs([]string{"--phone", "+1234567890", "--reset-data", "--pin-file", ""})
+	cmd.SetIn(strings.NewReader(""))
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+
+	err := cmd.ExecuteContext(t.Context())
+
+	require.ErrorContains(t, err, "--pin-file cannot be empty")
 	assert.DirExists(t, eventsDir)
 }
