@@ -64,6 +64,9 @@ clitr fetch --phone "+4912345678"
 # Save session for future use (avoids re-authenticating)
 clitr fetch --phone "+4912345678" --save-credentials
 
+# Save session on a system without a keyring, such as a container
+clitr fetch --phone "+4912345678" --save-credentials --credential-store file
+
 # Fetch only new transactions (incremental update)
 clitr fetch --phone "+4912345678" --incremental
 
@@ -82,6 +85,7 @@ clitr fetch --phone "+4912345678" --reset-data
 |------|-------|-------------|
 | `--phone` | | Phone number in international format (e.g., `+4912345678`) |
 | `--save-credentials` | `-s` | Save session cookies for future use |
+| `--credential-store` | | Where `--save-credentials` stores the session: `keyring` (default) or `file` |
 | `--incremental` | `-i` | Fetch only new transactions |
 | `--reset` | `-r` | Reset all: clear credentials and delete transaction data |
 | `--reset-credentials` | | Clear saved session from the system keyring and data directory |
@@ -214,7 +218,8 @@ The exported CSV uses semicolon (`;`) as delimiter and contains:
   - **Linux**: Secret Service API (GNOME Keyring, KWallet)
   - **Windows**: Windows Credential Manager
 - **No Password Storage**: Your PIN is never stored on disk
-- **Automatic Migration**: Existing plaintext cookie files are automatically migrated to the system keyring
+- **Automatic Migration**: Existing plaintext cookie files are automatically migrated to the system keyring, unless you use `--credential-store file`
+- **Plaintext Cookie File (opt-in)**: `--credential-store file` saves the session unencrypted in `<data-dir>/auth/`, readable only by your user. Anyone who can read that file can use the session until it expires. Use it only on systems without a keyring
 - **Web UI Hardening** (when using `serve`):
   - Content Security Policy (CSP) with per-request nonce
   - CSRF token protection on all POST requests
@@ -233,7 +238,7 @@ Default location: `~/.local/share/clitr/`
     └── <date>_<id>.json        # Individual transaction files
 ```
 
-Session cookies are stored in your system keyring, not on the filesystem.
+Session cookies are stored in your system keyring, not on the filesystem, unless you use `--credential-store file`.
 
 ## Troubleshooting
 

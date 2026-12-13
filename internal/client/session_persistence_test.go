@@ -129,7 +129,7 @@ func TestLoadCookies_ShouldIgnoreCookiesSavedWithoutScope(t *testing.T) {
 func TestLogin_ShouldDiscardPreviousCookies(t *testing.T) {
 	keyring.MockInit()
 	dir := t.TempDir()
-	path := writeCookieFile(t, dir, `[{"n":"tr_session","v":"stale","p":"/"}]`)
+	path := seedCookieFile(t, dir, `[{"n":"tr_session","v":"stale","p":"/"}]`)
 	c := newSavingClient(t, dir)
 	require.NoFileExists(t, path)
 	c.SetStdinReader(strings.NewReader("1234\n"))
@@ -190,7 +190,7 @@ func TestSavedSession_ShouldKeepQuotedValue(t *testing.T) {
 func TestLoadCookies_ShouldDeleteLegacyFileWithoutUsableCookies(t *testing.T) {
 	keyring.MockInit()
 	dir := t.TempDir()
-	path := writeCookieFile(t, dir, `[{"n":"tr_session","v":"stale"}]`)
+	path := seedCookieFile(t, dir, `[{"n":"tr_session","v":"stale"}]`)
 
 	c := newSavingClient(t, dir)
 

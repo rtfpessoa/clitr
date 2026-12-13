@@ -53,8 +53,9 @@ type Client struct {
 	v2Deadline              time.Time
 	webSessionTokenExpires  time.Time
 
-	dataDir     string // data directory for legacy cookie migration
-	saveCookies bool
+	dataDir       string // data directory for cookie files and login state
+	saveCookies   bool
+	useCookieFile bool
 
 	subscriptionIDCounter int
 	subscriptions         map[string]Subscription
@@ -86,8 +87,17 @@ type Message struct {
 	Error          error
 }
 
+// Option changes the defaults of a new Client.
+type Option func(*Client)
+
+// WithCookieFile stores the session in a plaintext file in the data directory
+// instead of the system keyring.
+func WithCookieFile() Option {
+	return func(c *Client) { c.useCookieFile = true }
+}
+
 // NewClient creates a new Trade Republic API client
-func NewClient(phoneNo string, dataDir string, saveCookies bool) (*Client, error) {
+func NewClient(phoneNo string, dataDir string, saveCookies bool, options ...Option) (*Client, error) {
 	jar, err := newRecordingJar()
 	if err != nil {
 		return nil, err
@@ -105,6 +115,10 @@ func NewClient(phoneNo string, dataDir string, saveCookies bool) (*Client, error
 		apiHost:           defaultAPIHost,
 		wsHost:            wsHost,
 		stdinReader:       os.Stdin,
+	}
+
+	for _, option := range options {
+		option(client)
 	}
 
 	// Try to load saved cookies if enabled

@@ -31,6 +31,10 @@ const (
 
 	resetCredentialsFlagKeyLong = "reset-credentials"
 	resetDataFlagKeyLong        = "reset-data"
+
+	credentialStoreFlagKeyLong = "credential-store"
+	credentialStoreKeyring     = "keyring"
+	credentialStoreFile        = "file"
 )
 
 // rawEventFile holds unvalidated API response data for saving to disk.
@@ -47,6 +51,7 @@ type fetchConfig struct {
 
 	phoneNo          string
 	saveCredentials  bool
+	credentialStore  string
 	incremental      bool
 	reset            bool
 	resetCredentials bool
@@ -67,6 +72,7 @@ func NewFetchCmd(rootConfig *rootConfig) *cobra.Command {
 
 	fetchCmd.PersistentFlags().StringVarP(&fetchConfig.phoneNo, phoneFlagKeyLong, phoneFlagKeyShort, "", "Phone number in international format (e.g., +4912345678)")
 	fetchCmd.PersistentFlags().BoolVarP(&fetchConfig.saveCredentials, saveCredentialsFlagKeyLong, saveCredentialsFlagKeyShort, false, "Save session cookies for future use")
+	fetchCmd.PersistentFlags().StringVar(&fetchConfig.credentialStore, credentialStoreFlagKeyLong, credentialStoreKeyring, "Where --save-credentials stores the session: keyring, or file (plaintext in the data directory)")
 	fetchCmd.PersistentFlags().BoolVarP(&fetchConfig.incremental, incrementalFlagKeyLong, incrementalFlagKeyShort, false, "Fetch only new transactions and update pending ones")
 	fetchCmd.PersistentFlags().BoolVarP(&fetchConfig.reset, resetFlagKeyLong, resetFlagKeyShort, false, "Reset all: clear credentials and delete transaction data")
 	fetchCmd.PersistentFlags().BoolVar(&fetchConfig.resetCredentials, resetCredentialsFlagKeyLong, false, "Clear saved session from the system keyring and data directory")
@@ -80,6 +86,10 @@ func NewFetchCmd(rootConfig *rootConfig) *cobra.Command {
 }
 
 func runFetch(ctx context.Context, config *fetchConfig, stdin io.Reader) error {
+	options, err := clientOptions(config)
+	if err != nil {
+		return err
+	}
 	input := bufio.NewReader(stdin)
 	// The saved session is stored per phone number, so resolve it before anything
 	// reads or resets that session.
@@ -88,11 +98,11 @@ func runFetch(ctx context.Context, config *fetchConfig, stdin io.Reader) error {
 		return err
 	}
 
-	if err := handleResets(config, phoneNo); err != nil {
+	if err := handleResets(config, phoneNo, options); err != nil {
 		return err
 	}
 
-	trclient, err := client.NewClient(phoneNo, config.dataDir, config.saveCredentials)
+	trclient, err := client.NewClient(phoneNo, config.dataDir, config.saveCredentials, options...)
 	if err != nil {
 		return err
 	}
@@ -121,6 +131,17 @@ func runFetch(ctx context.Context, config *fetchConfig, stdin io.Reader) error {
 	return saveRawEvents(rawEvents, config.eventsDir)
 }
 
+func clientOptions(config *fetchConfig) ([]client.Option, error) {
+	switch config.credentialStore {
+	case credentialStoreKeyring:
+		return nil, nil
+	case credentialStoreFile:
+		return []client.Option{client.WithCookieFile()}, nil
+	default:
+		return nil, fmt.Errorf("invalid --%s %q, use %s or %s", credentialStoreFlagKeyLong, config.credentialStore, credentialStoreKeyring, credentialStoreFile)
+	}
+}
+
 func resolvePhoneNumber(phoneNo string, input *bufio.Reader) (string, error) {
 	if phoneNo == "" {
 		fmt.Print("Phone number (international format, e.g., +4912345678): ")
@@ -137,11 +158,11 @@ func resolvePhoneNumber(phoneNo string, input *bufio.Reader) (string, error) {
 	return phoneNo, nil
 }
 
-func handleResets(config *fetchConfig, phoneNo string) error {
+func handleResets(config *fetchConfig, phoneNo string, options []client.Option) error {
 	if err := handleResetData(config.resetData || config.reset, config.eventsDir); err != nil {
 		return err
 	}
-	return handleResetCredentials(config.resetCredentials || config.reset, phoneNo, config.dataDir)
+	return handleResetCredentials(config.resetCredentials || config.reset, phoneNo, config.dataDir, options...)
 }
 
 func handleResetData(reset bool, eventsDir string) error {
@@ -157,14 +178,14 @@ func handleResetData(reset bool, eventsDir string) error {
 	return nil
 }
 
-func handleResetCredentials(reset bool, phoneNo, dataDir string) error {
+func handleResetCredentials(reset bool, phoneNo, dataDir string, options ...client.Option) error {
 	if !reset {
 		return nil
 	}
 
 	log.Info("Resetting saved credentials", zap.String("phone", phoneNo))
 	// Create a temporary client just to reset credentials
-	tempClient, err := client.NewClient(phoneNo, dataDir, false)
+	tempClient, err := client.NewClient(phoneNo, dataDir, false, options...)
 	if err != nil {
 		return fmt.Errorf("failed to create client for credential reset: %w", err)
 	}

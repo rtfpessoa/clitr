@@ -52,7 +52,7 @@ func newClientWithSession(t *testing.T) *Client {
 	t.Helper()
 	keyring.MockInit()
 	dir := t.TempDir()
-	writeCookieFile(t, dir, `[{"n":"tr_session","v":"saved","p":"/"}]`)
+	seedCookieFile(t, dir, `[{"n":"tr_session","v":"saved","p":"/"}]`)
 	c := newSavingClient(t, dir)
 	c.SetStdinReader(strings.NewReader("1234\n"))
 	return c
