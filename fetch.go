@@ -32,6 +32,8 @@ const (
 	resetCredentialsFlagKeyLong = "reset-credentials"
 	resetDataFlagKeyLong        = "reset-data"
 
+	pinFileFlagKeyLong = "pin-file"
+
 	credentialStoreFlagKeyLong = "credential-store"
 	credentialStoreKeyring     = "keyring"
 	credentialStoreFile        = "file"
@@ -50,6 +52,7 @@ type fetchConfig struct {
 	*rootConfig
 
 	phoneNo          string
+	pinFile          string
 	saveCredentials  bool
 	credentialStore  string
 	incremental      bool
@@ -71,6 +74,7 @@ func NewFetchCmd(rootConfig *rootConfig) *cobra.Command {
 	}
 
 	fetchCmd.PersistentFlags().StringVarP(&fetchConfig.phoneNo, phoneFlagKeyLong, phoneFlagKeyShort, "", "Phone number in international format (e.g., +4912345678)")
+	fetchCmd.PersistentFlags().StringVar(&fetchConfig.pinFile, pinFileFlagKeyLong, "", "Read the PIN from this file instead of prompting (clitr never writes the PIN)")
 	fetchCmd.PersistentFlags().BoolVarP(&fetchConfig.saveCredentials, saveCredentialsFlagKeyLong, saveCredentialsFlagKeyShort, false, "Save session cookies for future use")
 	fetchCmd.PersistentFlags().StringVar(&fetchConfig.credentialStore, credentialStoreFlagKeyLong, credentialStoreKeyring, "Where --save-credentials stores the session: keyring, or file (plaintext in the data directory)")
 	fetchCmd.PersistentFlags().BoolVarP(&fetchConfig.incremental, incrementalFlagKeyLong, incrementalFlagKeyShort, false, "Fetch only new transactions and update pending ones")
@@ -132,14 +136,22 @@ func runFetch(ctx context.Context, config *fetchConfig, stdin io.Reader) error {
 }
 
 func clientOptions(config *fetchConfig) ([]client.Option, error) {
+	var options []client.Option
 	switch config.credentialStore {
 	case credentialStoreKeyring:
-		return nil, nil
 	case credentialStoreFile:
-		return []client.Option{client.WithCookieFile()}, nil
+		options = append(options, client.WithCookieFile())
 	default:
 		return nil, fmt.Errorf("invalid --%s %q, use %s or %s", credentialStoreFlagKeyLong, config.credentialStore, credentialStoreKeyring, credentialStoreFile)
 	}
+	if config.pinFile != "" {
+		pin, err := readPINFile(config.pinFile)
+		if err != nil {
+			return nil, err
+		}
+		options = append(options, client.WithPIN(pin))
+	}
+	return options, nil
 }
 
 func resolvePhoneNumber(phoneNo string, input *bufio.Reader) (string, error) {

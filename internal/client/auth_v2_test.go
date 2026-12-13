@@ -208,3 +208,34 @@ func TestAuthenticateClientReadsAuthenticatorCodeAfterPIN(t *testing.T) {
 	require.NoError(t, c.AuthenticateClient())
 	assert.Equal(t, "123456", gotCode)
 }
+
+func TestAuthenticateClientPromptsOnlyForCodeWhenPINIsSet(t *testing.T) {
+	var gotCode string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/web/login":
+			var body map[string]string
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			assert.Equal(t, "1234", body["pin"])
+			_, _ = w.Write([]byte(`{"processId":"process-5"}`))
+		case "/api/v2/auth/web/login/processes/process-5":
+			_, _ = w.Write([]byte(`{"status":"PENDING","requiredAction":"AUTHENTICATOR_VERIFICATION"}`))
+		case "/api/v2/auth/web/login/processes/process-5/authenticator-verification":
+			var body map[string]string
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			gotCode = body["code"]
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	c, err := NewClient("+4912345678", t.TempDir(), false, WithPIN("1234"))
+	require.NoError(t, err)
+	c.setAPIHost(server.URL)
+	c.SetStdinReader(strings.NewReader("123456\n"))
+	require.NoError(t, c.AuthenticateClient())
+	assert.Equal(t, "123456", gotCode)
+}

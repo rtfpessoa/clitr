@@ -39,6 +39,7 @@ func closeBody(body io.ReadCloser) {
 // Client represents a Trade Republic API client
 type Client struct {
 	phoneNo string
+	pin     string // set only by WithPIN; otherwise login prompts for it
 
 	httpClient *http.Client
 	jar        *recordingJar
@@ -93,6 +94,11 @@ type Option func(*Client)
 // instead of the system keyring.
 func WithCookieFile() Option {
 	return func(c *Client) { c.useCookieFile = true }
+}
+
+// WithPIN sets the login PIN, so that login does not prompt for it.
+func WithPIN(pin string) Option {
+	return func(c *Client) { c.pin = pin }
 }
 
 // NewClient creates a new Trade Republic API client
