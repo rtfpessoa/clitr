@@ -4,10 +4,8 @@ package client
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"os"
 	"sync"
 	"time"
@@ -18,7 +16,8 @@ import (
 )
 
 const (
-	defaultAPIHost = "https://api.traderepublic.com"
+	apiHostname    = "api.traderepublic.com"
+	defaultAPIHost = "https://" + apiHostname
 	cookiesHost    = "https://api.traderepublic.com/api/v1/auth/web"
 	wsHost         = "wss://api.traderepublic.com"
 
@@ -43,6 +42,7 @@ type Client struct {
 	phoneNo string
 
 	httpClient *http.Client
+	jar        *recordingJar
 	ws         *websocket.Conn
 	wsContext  context.Context
 	wsCancel   context.CancelFunc
@@ -88,14 +88,15 @@ type Message struct {
 
 // NewClient creates a new Trade Republic API client
 func NewClient(phoneNo string, dataDir string, saveCookies bool) (*Client, error) {
-	jar, err := cookiejar.New(nil)
+	jar, err := newRecordingJar()
 	if err != nil {
-		return nil, fmt.Errorf("failed to create cookie jar: %w", err)
+		return nil, err
 	}
 
 	client := &Client{
 		phoneNo:           phoneNo,
 		httpClient:        &http.Client{Jar: jar, Timeout: 30 * time.Second},
+		jar:               jar,
 		subscriptions:     make(map[string]Subscription),
 		previousResponses: make(map[string]string),
 		saveCookies:       saveCookies,

@@ -28,6 +28,9 @@ func (c *Client) loginInteractively() error {
 	if c.phoneNo == "" {
 		c.phoneNo = phoneNo
 	}
+	if err := c.jar.clear(); err != nil {
+		return fmt.Errorf("login failed: %w", err)
+	}
 	challenge, err := c.InitiateWebLoginV2(phoneNo, pin)
 	if err != nil {
 		return fmt.Errorf("login failed: %w", err)
