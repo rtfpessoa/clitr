@@ -65,9 +65,14 @@ func (j *recordingJar) SetCookies(u *url.URL, cookies []*http.Cookie) {
 }
 
 func (j *recordingJar) record(u *url.URL, cookie *http.Cookie, now time.Time) {
+	if cookie.Domain == "" && u.Hostname() != apiHostname {
+		// Restoring this cookie would send it to the API instead of its own host.
+		return
+	}
 	saved := savedCookie{
 		Name:     cookie.Name,
 		Value:    cookie.Value,
+		Quoted:   cookie.Quoted,
 		Path:     cookiePath(u, cookie),
 		Domain:   strings.ToLower(strings.TrimPrefix(cookie.Domain, ".")),
 		Expires:  cookie.Expires,
