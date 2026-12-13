@@ -149,3 +149,19 @@ func TestKeyringStore_ShouldDeleteFileOnlyAfterMigration(t *testing.T) {
 		require.ErrorContains(t, c.SaveCookies(), "--credential-store file")
 	})
 }
+
+func TestKeyringStore_ShouldDeleteLeftoverFileWhenKeyringHasSession(t *testing.T) {
+	keyring.MockInit()
+	dir := t.TempDir()
+	first := newSavingClient(t, dir)
+	first.httpClient.Jar.SetCookies(mustParseURL(defaultAPIHost), []*http.Cookie{{Name: "tr_session", Value: "keyring", Path: "/"}})
+	require.NoError(t, first.SaveCookies())
+	path := seedCookieFile(t, dir, `[{"n":"tr_session","v":"file","p":"/"}]`)
+
+	c := newSavingClient(t, dir)
+	stubAPI(c, (&authAPI{}).ServeHTTP)
+	require.NoError(t, c.AuthenticateClient())
+
+	assert.NoFileExists(t, path)
+	assert.Equal(t, map[string][]string{"tr_session": {"keyring"}}, sentCookies(newSavingClient(t, dir), testAccountPath))
+}

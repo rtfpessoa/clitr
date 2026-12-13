@@ -165,9 +165,9 @@ func TestRemainingLoginCooldown(t *testing.T) {
 		content string
 		want    time.Duration
 	}{
-		"should ignore corrupt file":    {content: "invalid"},
-		"should ignore expired time":    {content: `{"retryAt":"2020-01-01T00:00:00Z"}`},
-		"should cap time far in future": {content: `{"retryAt":"9999-01-01T00:00:00Z"}`, want: maxLoginCooldown},
+		"should ignore corrupt file":       {content: "invalid"},
+		"should ignore expired time":       {content: `{"retryAt":"2020-01-01T00:00:00Z"}`},
+		"should ignore time too far ahead": {content: `{"retryAt":"9999-01-01T00:00:00Z"}`},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -179,6 +179,26 @@ func TestRemainingLoginCooldown(t *testing.T) {
 			assert.Equal(t, tt.want, c.remainingLoginCooldown())
 		})
 	}
+}
+
+func TestLoginCooldown_ShouldAcceptLongestWait(t *testing.T) {
+	c, err := NewClient(testPhone, t.TempDir(), false)
+	require.NoError(t, err)
+
+	require.NoError(t, c.saveLoginCooldown(maxLoginCooldown))
+
+	assert.InDelta(t, maxLoginCooldown, c.remainingLoginCooldown(), float64(time.Minute))
+}
+
+func TestSettings_ShouldShortenLargeErrorBody(t *testing.T) {
+	c := newClientWithSession(t)
+	api := &authAPI{failPath: testAccountPath, status: http.StatusForbidden, body: strings.Repeat("x", maxV2ResponseBytes)}
+	stubAPI(c, api.ServeHTTP)
+
+	_, err := c.Settings()
+
+	require.ErrorContains(t, err, "status 403")
+	assert.Less(t, len(err.Error()), 2*maxErrorBodyBytes)
 }
 
 func TestParseRetryAfter(t *testing.T) {
